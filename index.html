@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Uber Clone — Demo</title>
+
+  <!-- Google font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-sA+q4G6a3Qw0uG2m3K1sN2x1f1lfk2b8k5o7m5Kg2g0=" crossorigin=""/>
+
+  <style>
+    :root{
+      --bg:#0f1724;
+      --card:#0b1220;
+      --muted:#98a0b3;
+      --accent:#00a0ff;
+      --glass: rgba(255,255,255,0.03);
+      --white:#f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body,#map { height:100%; margin:0; padding:0; }
+    body{
+      background: linear-gradient(180deg,#071330 0%, #041826 100%);
+      color:var(--white);
+      height:100vh;
+      overflow:hidden;
+      display:flex;
+      gap:0;
+    }
+
+    /* Left panel (controls) */
+    .panel{
+      width:380px;
+      min-width:300px;
+      max-width:420px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02));
+      box-shadow: 0 6px 30px rgba(2,8,23,0.6);
+      padding:18px;
+      display:flex;
+      flex-direction:column;
+      gap:14px;
+      z-index:1000;
+      backdrop-filter: blur(6px);
+    }
+    .brand{
+      display:flex;
+      align-items:center;
+      gap:12px;
+    }
+    .logo{
+      width:46px;height:46px;border-radius:10px;background:linear-gradient(90deg,var(--accent),#6fe9ff);display:flex;align-items:center;justify-content:center;font-weight:700;color:#022;
+      box-shadow:0 6px 18px rgba(0,160,255,0.18), inset 0 -4px 10px rgba(255,255,255,0.05);
+    }
+    h1{ font-size:16px; margin:0; }
+    p.small{ margin:0; color:var(--muted); font-size:13px; }
+
+    .card{
+      background:var(--glass);
+      border-radius:12px;
+      padding:12px;
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.02);
+    }
+
+    label{ font-size:12px; color:var(--muted); display:block; margin-bottom:6px; }
+    .input{
+      display:flex; gap:8px; align-items:center;
+    }
+    input[type="text"]{
+      width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.03);
+      background:transparent; color:var(--white); outline:none; font-size:14px;
+    }
+    button.btn{
+      background:var(--accent); color:#022; border:none; padding:10px 14px; border-radius:10px; font-weight:600; cursor:pointer;
+      box-shadow: 0 6px 20px rgba(0,160,255,0.15);
+    }
+    .row{ display:flex; gap:8px; align-items:center; }
+
+    .ride-options{ display:flex; gap:8px; }
+    .ride{
+      flex:1; border-radius:10px; padding:10px; text-align:center; cursor:pointer; user-select:none;
+      background:transparent; border:1px solid rgba(255,255,255,0.03);
+    }
+    .ride.selected{ box-shadow:0 6px 20px rgba(0,0,0,0.6); background:linear-gradient(90deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border:1px solid rgba(255,255,255,0.06); }
+
+    .meta{ font-size:13px; color:var(--muted); }
+    .big{ font-size:20px; font-weight:700; }
+
+    /* Footer small */
+    .footer{
+      margin-top:auto; font-size:12px; color:var(--muted);
+    }
+
+    /* Map container inside page flows to fill remaining space */
+    #map {
+      flex:1;
+      z-index:1;
+    }
+
+    /* small badges */
+    .badge{ background:rgba(255,255,255,0.03); padding:6px 10px; border-radius:999px; font-size:13px; color:var(--muted); display:inline-block; }
+
+    @media (max-width:900px){
+      .panel{ width:100%; position:absolute; top:12px; left:12px; right:12px; z-index:1100; }
+      body{ flex-direction:column; }
+      #map{ height: calc(100vh - 200px); margin-top:170px; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="panel" role="region" aria-label="Ride booking controls">
+    <div class="brand">
+      <div class="logo">U</div>
+      <div>
+        <h1>RideNow — Demo</h1>
+        <p class="small">Fast, local demo — not a live service</p>
+      </div>
+      <div style="margin-left:auto;"><span class="badge" id="user-coords">Loc: unknown</span></div>
+    </div>
+
+    <div class="card" aria-hidden="false">
+      <div>
+        <label for="pickup">Pickup</label>
+        <div class="input">
+          <input id="pickup" type="text" placeholder="Enter pickup address or click map" aria-label="Pickup location" />
+          <button class="btn" id="my-location" title="Use my current location">📍</button>
+        </div>
+      </div>
+
+      <div>
+        <label for="drop">Dropoff</label>
+        <div class="input">
+          <input id="drop" type="text" placeholder="Enter dropoff address or click map" aria-label="Dropoff location" />
+          <button class="btn" id="swap" title="Swap pickup and drop">⇄</button>
+        </div>
+      </div>
+
+      <div>
+        <label>Choose ride</label>
+        <div class="ride-options" role="radiogroup" aria-label="Ride options">
+          <div class="ride selected" data-type="economy" tabindex="0" role="radio" aria-checked="true">
+            <div class="meta">Economy</div>
+            <div class="big">₹ <span class="fare">--</span></div>
+            <div class="meta">2 min arrival</div>
+          </div>
+          <div class="ride" data-type="premium" tabindex="0" role="radio" aria-checked="false">
+            <div class="meta">Premium</div>
+            <div class="big">₹ <span class="fare">--</span></div>
+            <div class="meta">4 min arrival</div>
+          </div>
+          <div class="ride" data-type="xl" tabindex="0" role="radio" aria-checked="false">
+            <div class="meta">XL</div>
+            <div class="big">₹ <span class="fare">--</span></div>
+            <div class="meta">5 min arrival</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="estimate" style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div class="meta">Distance: <strong id="distance">--</strong></div>
+          <div class="meta">ETA: <strong id="eta">--</strong></div>
+        </div>
+        <div>
+          <button id="book" class="btn" aria-disabled="true">Request Ride</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="meta">How to use</div>
+      <ol style="margin:6px 0 0 16px; color:var(--muted); padding:0;">
+        <li>Click map to set pickup and drop (or type address + Enter)</li>
+        <li>Choose a ride type and press Request Ride</li>
+        <li>Simulated drivers will move toward pickup</li>
+      </ol>
+    </div>
+
+    <div class="footer">
+      Demo features: <span class="badge">Map</span> <span class="badge">Estimate</span> <span class="badge">Sim drivers</span>
+    </div>
+  </aside>
+
+  <div id="map" role="application" aria-label="Map view"></div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-o9N1j8kG0s0yO4QeC4kqf1Jf5vz1p1r0q2sKXv0zG3A=" crossorigin=""></script>
+
+  <script>
+  /************************************************************************
+   * Uber-like clone demo
+   * - Uses Leaflet + OpenStreetMap
+   * - Nominatim geocoding for address -> lat/lon
+   * - Simple straight-line routing (polyline between points)
+   * - Distance/time/fare estimate
+   * - Simulated nearby drivers (moving markers)
+   *
+   * Save file and open locally in browser. No server required.
+   ************************************************************************/
+
+  // --- Utilities ---
+  const $ = id => document.getElementById(id);
+  function formatKm(km){ return km.toFixed(2) + ' km'; }
+  function formatMin(min){ return Math.ceil(min) + ' min'; }
+  function haversine(lat1, lon1, lat2, lon2){
+    const R = 6371; // km
+    const toRad = d => d*Math.PI/180;
+    const dLat = toRad(lat2-lat1);
+    const dLon = toRad(lon2-lon1);
+    const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*(Math.sin(dLon/2)**2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
+  }
+
+  // --- Map setup ---
+  const map = L.map('map', {zoomControl:true, zoom:13}).setView([20.5937,78.9629], 5); // India center default
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  // Markers and layer groups
+  const pickupMarker = L.marker([0,0], {draggable:false, opacity:0.95}).bindPopup('Pickup').addTo(map).remove();
+  const dropMarker = L.marker([0,0], {draggable:false, opacity:0.95}).bindPopup('Dropoff').addTo(map).remove();
+  let routeLine = null;
+
+  const driversLayer = L.layerGroup().addTo(map);
+  let drivers = []; // {id, marker, latlng, speedKmph}
+
+  // UI elements
+  const pickupInput = $('pickup');
+  const dropInput = $('drop');
+  const bookBtn = $('book');
+  const userCoordsBadge = $('user-coords');
+  const distanceEl = $('distance');
+  const etaEl = $('eta');
+
+  // Ride multipliers (simple)
+  const rideTypes = {
+    economy: {mult: 1, base: 30},
+    premium: {mult: 1.7, base: 60},
+    xl: {mult: 2.3, base: 90}
+  };
+
+  let selectedRide = 'economy';
+  const rideEls = Array.from(document.querySelectorAll('.ride'));
+  rideEls.forEach(el=>{
+    el.addEventListener('click', ()=>selectRide(el.dataset.type));
+    el.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' ') selectRide(el.dataset.type); });
+  });
+  function selectRide(type){
+    selectedRide = type;
+    rideEls.forEach(r=> {
+      r.classList.toggle('selected', r.dataset.type===type);
+      r.setAttribute('aria-checked', r.dataset.type===type ? 'true' : 'false');
+    });
+    recalcEstimate();
+  }
+
+  // --- Geocoding (Nominatim) ---
+  // Note: Nominatim public API has rate limits. For production use a paid geocoder.
+  async function geocode(query){
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}`;
+    try{
+      const res = await fetch(url, {headers:{'Accept':'application/json'}});
+      if(!res.ok) return null;
+      const data = await res.json();
+      if(data && data[0]) return {lat:+data[0].lat, lon:+data[0].lon, display_name:data[0].display_name};
+      return null;
+    }catch(e){
+      console.warn('Geocode error', e);
+      return null;
+    }
+  }
+
+  // Reverse geocode (display name)
+  async function reverseGeocode(lat, lon){
+    try{
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`);
+      if(!res.ok) return null;
+      const data = await res.json();
+      return data.display_name || null;
+    }catch(e){ return null; }
+  }
+
+  // --- Map click handlers to set pickup/drop ---
+  let waitingFor = 'pickup'; // toggles between 'pickup' and 'drop' by clicking map
+  map.on('click', async (ev)=>{
+    if(waitingFor === 'pickup'){
+      setPickup(ev.latlng.lat, ev.latlng.lng);
+      const name = await reverseGeocode(ev.latlng.lat, ev.latlng.lng);
+      pickupInput.value = name || `${ev.latlng.lat.toFixed(5)}, ${ev.latlng.lng.toFixed(5)}`;
+      waitingFor = 'drop';
+      dropInput.focus();
+    } else {
+      setDrop(ev.latlng.lat, ev.latlng.lng);
+      const name = await reverseGeocode(ev.latlng.lat, ev.latlng.lng);
+      dropInput.value = name || `${ev.latlng.lat.toFixed(5)}, ${ev.latlng.lng.toFixed(5)}`;
+      waitingFor = 'pickup';
+    }
+    recalcEstimate();
+  });
+
+  // Enter in inputs -> geocode
+  pickupInput.addEventListener('keydown', async (e)=>{
+    if(e.key === 'Enter'){
+      const q = pickupInput.value.trim(); if(!q) return;
+      const g = await geocode(q);
+      if(g) { setPickup(g.lat, g.lon); map.setView([g.lat, g.lon], 15); recalcEstimate(); }
+      else alert('Address not found');
+    }
+  });
+  dropInput.addEventListener('keydown', async (e)=>{
+    if(e.key === 'Enter'){
+      const q = dropInput.value.trim(); if(!q) return;
+      const g = await geocode(q);
+      if(g) { setDrop(g.lat, g.lon); map.setView([g.lat, g.lon], 15); recalcEstimate(); }
+      else alert('Address not found');
+    }
+  });
+
+  // Swap button
+  $('swap').addEventListener('click', ()=>{
+    const pu = pickupInput.value, dr = dropInput.value;
+    pickupInput.value = dr; dropInput.value = pu;
+    const puLatLng = pickupMarker._latlng, drLatLng = dropMarker._latlng;
+    // swap markers if set
+    if(pickupMarker._map && dropMarker._map){
+      const puCoords = puLatLng ? [puLatLng.lat, puLatLng.lng] : null;
+      const drCoords = drLatLng ? [drLatLng.lat, drLatLng.lng] : null;
+      if(puCoords && drCoords){
+        setPickup(drCoords[0], drCoords[1]);
+        setDrop(puCoords[0], puCoords[1]);
+      }
+      recalcEstimate();
+    }
+  });
+
+  // My location
+  $('my-location').addEventListener('click', ()=>{
+    if(navigator.geolocation){
+      navigator.geolocation.getCurrentPosition(async pos=>{
+        const lat = pos.coords.latitude, lon = pos.coords.longitude;
+        userCoordsBadge.textContent = `Loc: ${lat.toFixed(3)},${lon.toFixed(3)}`;
+        setPickup(lat, lon);
+        const name = await reverseGeocode(lat, lon);
+        pickupInput.value = name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+        map.setView([lat, lon],15);
+        recalcEstimate();
+      }, err=>alert('Could not get location: ' + err.message));
+    }else alert('Geolocation not supported');
+  });
+
+  // Set pickup/drop helpers
+  function setPickup(lat, lon){
+    pickupMarker.setLatLng([lat,lon]).addTo(map).bindPopup('Pickup').openPopup();
+    if(routeLine) map.removeLayer(routeLine);
+  }
+  function setDrop(lat, lon){
+    dropMarker.setLatLng([lat,lon]).addTo(map).bindPopup('Dropoff').openPopup();
+    if(routeLine) map.removeLayer(routeLine);
+  }
+
+  // Recalculate distance/time/fare
+  function recalcEstimate(){
+    if(!pickupMarker._latlng || !dropMarker._latlng){ disableBook(true); updateFareDisplays('--'); distanceEl.textContent='--'; etaEl.textContent='--'; return; }
+    const p = pickupMarker._latlng, d = dropMarker._latlng;
+    const km = haversine(p.lat, p.lng, d.lat, d.lng);
+    const avgSpeedKmph = 25; // average city speed
+    const timeMin = (km / avgSpeedKmph) * 60;
+    // draw route polyline (straight line for demo)
+    if(routeLine) map.removeLayer(routeLine);
+    routeLine = L.polyline([[p.lat,p.lng],[d.lat,d.lng]], {color:'#00a0ff', weight:4, opacity:0.9, dashArray: '6,6'}).addTo(map);
+    map.fitBounds(routeLine.getBounds().pad(0.3));
+    // fares
+    for(const key in rideTypes){
+      const cfg = rideTypes[key];
+      const fare = Math.max(cfg.base, Math.round((km*20 + cfg.base) * cfg.mult)); // simple formula
+      document.querySelector(`.ride[data-type="${key}"] .fare`).textContent = fare;
+    }
+    distanceEl.textContent = formatKm(km);
+    etaEl.textContent = formatMin(timeMin + 2); // add 2 min for pickup
+    disableBook(false);
+  }
+
+  function updateFareDisplays(value){
+    document.querySelectorAll('.ride .fare').forEach(el=>el.textContent = value);
+  }
+
+  function disableBook(v){
+    bookBtn.disabled = v;
+    bookBtn.setAttribute('aria-disabled', v ? 'true' : 'false');
+    bookBtn.style.opacity = v ? 0.6 : 1;
+  }
+
+  // Booking simulation
+  bookBtn.addEventListener('click', async ()=>{
+    if(!pickupMarker._latlng || !dropMarker._latlng) return alert('Please set pickup and dropoff.');
+    const p = pickupMarker._latlng, d = dropMarker._latlng;
+    // pick nearest simulated driver
+    if(drivers.length === 0) spawnDriversNear(p);
+    let nearest = drivers[0];
+    let nearestDist = Infinity;
+    drivers.forEach(driv=>{
+      const dd = haversine(p.lat, p.lng, driv.latlng.lat, driv.latlng.lng);
+      if(dd < nearestDist){ nearestDist = dd; nearest = driv; }
+    });
+
+    // Show booking confirmation and animate driver moving to pickup then to drop
+    const rideName = selectedRide;
+    const fareText = document.querySelector(`.ride[data-type="${rideName}"] .fare`).textContent;
+    alert(`Booked ${rideName.toUpperCase()} — Fare est. ₹${fareText}\nDriver ${nearest.id} is ${nearestDist.toFixed(2)} km away. ETA ~ ${Math.ceil(nearestDist/30*60)} min`);
+
+    // Move driver to pickup
+    animateDriverTo(nearest, pickupMarker.getLatLng(), 40, ()=>{
+      // pause, then move to drop
+      nearest.marker.bindPopup('Passenger on board').openPopup();
+      setTimeout(()=>animateDriverTo(nearest, dropMarker.getLatLng(), 40, ()=>{
+        nearest.marker.bindPopup('Trip finished').openPopup();
+        setTimeout(()=>nearest.marker.closePopup(), 1500);
+      }), 1400);
+    });
+  });
+
+  // --- Simulated Drivers ---
+  function spawnDriversNear(latlng){
+    driversLayer.clearLayers();
+    drivers = [];
+    // spawn 6 drivers around the pickup area (or map center)
+    const base = latlng || map.getCenter();
+    for(let i=0;i<6;i++){
+      const offsetLat = (Math.random()-0.5) * 0.02 * (i%2?1:2);
+      const offsetLng = (Math.random()-0.5) * 0.02 * (i%3?1:2);
+      const lat = base.lat + offsetLat;
+      const lng = base.lng + offsetLng;
+      const marker = L.marker([lat,lng], {title:`Driver ${i+1}`}).addTo(driversLayer);
+      marker.bindPopup(`Driver ${i+1} — ${Math.floor(Math.random()*10)+1} min`);
+      drivers.push({id:`D${100+i}`, marker, latlng:L.latLng(lat,lng), speedKmph: 20 + Math.random()*30});
+    }
+  }
+
+  // animate a driver object toward a destination latlng; speed in km/h
+  function animateDriverTo(driver, destLatLng, speedKmph=40, onComplete){
+    // linear interpolation with small steps
+    const stepMs = 1000; // update every second
+    const start = driver.latlng;
+    const totalKm = haversine(start.lat, start.lng, destLatLng.lat, destLatLng.lng);
+    if(totalKm < 0.01){
+      // trivial
+      driver.marker.setLatLng(destLatLng);
+      driver.latlng = L.latLng(destLatLng);
+      if(onComplete) onComplete();
+      return;
+    }
+    const totalSeconds = (totalKm / speedKmph) * 3600;
+    let elapsed = 0;
+    const steps = Math.max(10, Math.ceil(totalSeconds));
+    const latStep = (destLatLng.lat - start.lat)/steps;
+    const lngStep = (destLatLng.lng - start.lng)/steps;
+    const iv = setInterval(()=>{
+      elapsed++;
+      const newLat = driver.latlng.lat + latStep;
+      const newLng = driver.latlng.lng + lngStep;
+      driver.latlng = L.latLng(newLat, newLng);
+      driver.marker.setLatLng(driver.latlng);
+      // update popup ETA roughly
+      const remainKm = haversine(driver.latlng.lat, driver.latlng.lng, destLatLng.lat, destLatLng.lng);
+      const etaMin = Math.max(1, Math.ceil((remainKm / speedKmph) * 60));
+      driver.marker.bindPopup(`${driver.id} — ${etaMin} min`).openPopup();
+      if(elapsed >= steps){
+        clearInterval(iv);
+        driver.marker.setLatLng(destLatLng);
+        driver.latlng = L.latLng(destLatLng);
+        driver.marker.bindPopup(`${driver.id} — arrived`).openPopup();
+        if(onComplete) onComplete();
+      }
+    }, Math.max(200, stepMs*Math.min(1, totalSeconds/60))); // adjustable
+  }
+
+  // Periodically move drivers slightly to feel alive
+  setInterval(()=>{
+    drivers.forEach(d=>{
+      const jitter = 0.0008;
+      d.latlng = L.latLng(d.latlng.lat + (Math.random()-0.5)*jitter, d.latlng.lng + (Math.random()-0.5)*jitter);
+      d.marker.setLatLng(d.latlng);
+    });
+  }, 2500);
+
+  // Initial state: place a few drivers around default center
+  spawnDriversNear(map.getCenter());
+
+  // When map moves far, respawn drivers near center to keep lively demo
+  map.on('moveend', ()=> {
+    if(drivers.length < 3) spawnDriversNear(map.getCenter());
+  });
+
+  // On load, try to initialize user's location but silently
+  if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(pos=>{
+      const lat = pos.coords.latitude, lon = pos.coords.longitude;
+      userCoordsBadge.textContent = `Loc: ${lat.toFixed(3)},${lon.toFixed(3)}`;
+      map.setView([lat, lon], 14);
+      spawnDriversNear({lat, lng:lon});
+    }, ()=>{ /* ignore */ });
+  }
+
+  // Disable booking until both pickup and drop present
+  disableBook(true);
+
+  // Accessibility: announce actions (simple)
+  function announce(text){
+    const el = document.getElementById('announce-live');
+    if(!el){
+      const n = document.createElement('div'); n.id='announce-live'; n.setAttribute('aria-live','polite');
+      n.style.position='absolute'; n.style.left='-9999px';
+      document.body.appendChild(n);
+      n.textContent = text; return;
+    }
+    el.textContent = text;
+  }
+
+  // Small UX: clicking the ride will select it, recalc fare
+  recalcEstimate();
+
+  </script>
+</body>
+</html>
